@@ -8,7 +8,7 @@ from arm_movement import Arm, sample_reachable_target
 import matplotlib.pyplot as plt
 import numpy as np
 
-
+#this comment is to check why I can't commit to github!!
 class ArmRNN(nn.Module):
     def __init__(self, input_size=7, hidden_size=64, output_size=3):
         super().__init__()
