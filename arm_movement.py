@@ -7,8 +7,8 @@ class Arm:
     def __init__(self):
         pass
 
-    fig = plt.figure(figsize=(12, 8))
-    ax = fig.add_subplot(projection='3d')
+    # fig = plt.figure(figsize=(12, 8))
+    # ax = fig.add_subplot(projection='3d')
     
     def forward_kinematics_torch(self, angles, segment_lengths):
         # segments= 3, joints = 4 
