@@ -32,7 +32,7 @@ def training(model, arm, target, segment_lengths, num_timesteps=20):
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
     all_positions = []
-    for episode in range(500):
+    for episode in range(10000):
         angles = torch.zeros(3, requires_grad=False)
         hidden = torch.zeros(1, 1, 64)  # (num_layers, batch, hidden_size)
         episode_loss = 0  # Initialize episode loss
