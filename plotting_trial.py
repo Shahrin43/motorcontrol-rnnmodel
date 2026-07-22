@@ -26,10 +26,10 @@ class ArmRNN(nn.Module):
         return delta_angles, new_hidden
 
 def training(model, arm, segment_lengths,grad_history, weight_history, num_timesteps=20):
-    optimizer = optim.Adam(model.parameters(), lr=0.0001)  # 0.0005 with 500 iterations runs good
+    optimizer = optim.Adam(model.parameters(), lr=0.0001)  
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
-    for episode in range(10000):
+    for episode in range(20000):
         angles = torch.zeros(3, requires_grad=False)
         hidden = torch.zeros(1, 1,128)  # (num_layers, batch, hidden_size)
         episode_loss = 0  # Initialize episode loss
