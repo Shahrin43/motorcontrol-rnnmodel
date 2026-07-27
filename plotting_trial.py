@@ -1,3 +1,4 @@
+import random
 import torch
 import torch.optim as optim
 import torch.nn as nn
@@ -25,8 +26,8 @@ class ArmRNN(nn.Module):
         delta_angles = self.output_layer(rnn_out)
         return delta_angles, new_hidden
 
-def training(model, arm, segment_lengths,grad_history, weight_history, num_timesteps=20):
-    optimizer = optim.Adam(model.parameters(), lr=0.0001)  
+def training(model, arm, segment_lengths,tracked_hh_indices, tracked_hh_weights, track_output_indices, tracked_output_weights, num_timesteps=15):
+    optimizer = optim.Adam(model.parameters(), lr=0.0001)   
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
     for episode in range(20000):
@@ -45,35 +46,23 @@ def training(model, arm, segment_lengths,grad_history, weight_history, num_times
             positions = arm.forward_kinematics_torch(angles, segment_lengths)
             finalhand_pos = positions[-1]
             dist_to_target = torch.norm(finalhand_pos - target).item()
-            
             step_dist = torch.norm(finalhand_pos - hand_pos).item()
             path_length +=dist_to_target
 
             # weight increase for later steps
             weight = (t + 1) / num_timesteps  # weight increases linearly from 1/num_timesteps to 1
-            episode_loss += weight * ((finalhand_pos - target) ** 2).mean()
+            episode_loss += weight * ((target- finalhand_pos) ** 2).mean()
 
             if dist_to_target < 0.01:
                 break 
         efficiency_penalty = path_length- short_dist
-        efficiency_coef = 0.1
+        efficiency_coef = 0.01
         # average loss over timesteps
         loss = (episode_loss / (t+1)) + efficiency_coef *efficiency_penalty
         optimizer.zero_grad()
         loss.backward()
         total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        #for plotting the gradient over time and weight changes over time
-        grad_history['rnn_ih_grad'].append(model.rnn.weight_ih_l0.grad.norm().item())
-        grad_history['rnn_hh_grad'].append(model.rnn.weight_hh_l0.grad.norm().item())
-        grad_history['output_grad'].append(model.output_layer.weight.grad.norm().item())
-        # total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         optimizer.step()
-        #weight after optimizer runs
-        weight_history['rnn_ih_weight'].append(model.rnn.weight_ih_l0.norm().item())
-        weight_history['rnn_hh_weight'].append(model.rnn.weight_hh_l0.norm().item())
-        weight_history['output_weight'].append(model.output_layer.weight.norm().item())
-        
-
         # Keep track of the last 100 losses
         all_loss.append(loss.item())
         recent_loss.append(loss.item())
@@ -83,6 +72,17 @@ def training(model, arm, segment_lengths,grad_history, weight_history, num_times
             print(f"Episode {episode}, Average Loss (last {len(recent_loss)} episodes): {avg_loss:.4f}")
             print(total_norm)
             recent_loss = []  # reset for the next 100 episodes
+
+        #for hidden to hidden layer
+        for r, c in tracked_hh_indices:
+            tracked_hh_weights[f"({r}, {c})"].append(
+                model.rnn.weight_hh_l0[r,c].item()
+            )
+
+        for r, c in track_output_indices:
+            tracked_output_weights[f"OUT({r}, {c})"].append(
+                model.output_layer.weight[r, c].item()
+            )
     return all_loss
 
 def plotting_grad(grad_history, weight_history):
@@ -132,7 +132,39 @@ def plotting_loss(all_loss):
     plt.tight_layout()
     plt.show()
 
-def visualize_trial(model, arm, target, segment_lengths, all_positions, num_timesteps=20):
+def plotting_weight(tracked_hh_weights, tracked_output_weights):
+    fig, axes = plt.subplots(2,1,figsize=(12, 10))
+    episodes_range = np.arange(len(weight_history['output_weight_mean'])) 
+    # Plot the 10 hidden-to-hidden weights
+    for name, values in tracked_hh_weights.items():
+        axes[0].plot(values, linewidth=1,color = 'tab:blue', alpha=0.5, label=name)
+
+    # Plot the 3 output-layer weights
+    for name, values in tracked_output_weights.items():
+        axes[0].plot(values,
+                color ='tab:red',
+                linewidth=3,
+                linestyle='--',
+                label=name)
+    axes[0].set_title("Evolution of Selected Weights During Training")
+    axes[0].set_xlabel("Training Episode")
+    axes[0].set_ylabel("Weight Value")
+    axes[0].grid(True, linestyle=':', alpha=0.6)
+    axes[0].legend(fontsize=8, ncol=2)
+
+    axes[1].plot(episodes_range, weight_history['output_weight_mean'], label='Output Linear Layer Weights', color='tab:green') 
+    axes[1].set_title("Weight Matrix Magnitudes ($L_2$ Norm) Over Training", fontsize=12, fontweight='bold') 
+    axes[1].set_ylabel("Weight Norm") 
+    axes[1].grid(True, linestyle=':', alpha=0.6) 
+    axes[1].legend() 
+    
+
+    plt.tight_layout()
+    plt.show()
+    
+
+
+def visualize_trial(model, arm, target, segment_lengths, all_positions, num_timesteps=15):
 
     print("Target:", target)
     # print("Final hand position:", finalhand_pos if 'finalhand_pos' in dir() else all_positions[-1])
@@ -140,7 +172,6 @@ def visualize_trial(model, arm, target, segment_lengths, all_positions, num_time
     angles = torch.zeros(3, requires_grad=False)
     hidden = torch.zeros(1, 1, 128)
     all_positions = []
-
     with torch.no_grad():
         for t in range(num_timesteps):
             hand_pos = arm.forward_kinematics_torch(angles, segment_lengths)[-1]
@@ -180,32 +211,35 @@ def visualize_trial(model, arm, target, segment_lengths, all_positions, num_time
     ax.set_title(f'Target: ({target[0]:.2f}, {target[1]:.2f})')
     plt.show()
 
-
-
 def main():
     weight_history = {
-        'rnn_ih_weight': [],  # Input-to-hidden layer weights
-        'rnn_hh_weight': [],  # Hidden-to-hidden layer weights
-        'output_weight': []   # Fully connected output weights
-    }
-    grad_history = {
-        'rnn_ih_grad': [],
-        'rnn_hh_grad': [],
-        'output_grad': []
+        'output_weight_mean' : []
     }
     model = ArmRNN(input_size=7, hidden_size=128, output_size=3)
-    segment_lengths = [1.0, 0.6, 0.8]
     arm = Arm()
-    all_loss = training(model, arm, segment_lengths, grad_history, weight_history, num_timesteps = 20)
-    print("before viz:", model.output_layer.weight[0,0].item())
+    segment_lengths = [1.0, 0.6, 0.8]
+    rows,cols = model.rnn.weight_hh_l0.shape
+    out_rows, out_cols = model.output_layer.weight.shape
+    tracked_hh_indices = [(random.randrange(rows), random.randrange(cols))
+                               for _ in range(10)
+                               ]
+    track_output_indices = [[0,12], [1,40], [2,20]]
+    tracked_hh_weights = {f"({r}, {c})": [] for r, c in tracked_hh_indices}
+    tracked_output_weights = {f"OUT({r}, {c})": [] for r, c in track_output_indices}
+
+    all_loss = training(model, arm, segment_lengths, tracked_hh_indices, tracked_hh_weights, track_output_indices, tracked_output_weights, num_timesteps=15)
     plotting_loss(all_loss)
-    plotting_grad(grad_history, weight_history)
+    #plotting_weight(tracked_hh_weights,tracked_output_weights,weight_history)
     test_targets = [sample_reachable_target(segment_lengths) for _ in range(7)]
     for target in test_targets:
         print("Training for next target")
-        visualize_trial(model, arm, target, segment_lengths,20)
-        print("after viz:", model.output_layer.weight[0,0].item())
-
+        visualize_trial(model, arm, target, segment_lengths,15)
+        # print("after viz:", model.output_layer.weight[0,0].item())
 
 if __name__ == '__main__':
     main()
+
+
+#to get certain number of points to a particular target in a straight line, essentially giving them a way trajectory.
+#try to 
+#control signal, mapping 
