@@ -26,7 +26,7 @@ class ArmRNN(nn.Module):
         delta_angles = self.output_layer(rnn_out)
         return delta_angles, new_hidden
 
-def training(model, arm, segment_lengths,tracked_hh_indices, tracked_hh_weights, track_output_indices, tracked_output_weights, num_timesteps=15):
+def training(model, arm, segment_lengths,num_timesteps=20):
     optimizer = optim.Adam(model.parameters(), lr=0.0001)   
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
@@ -51,9 +51,9 @@ def training(model, arm, segment_lengths,tracked_hh_indices, tracked_hh_weights,
 
             # weight increase for later steps
             weight = (t + 1) / num_timesteps  # weight increases linearly from 1/num_timesteps to 1
-            episode_loss += weight * ((target- finalhand_pos) ** 2).mean()
+            episode_loss += weight * (((target- finalhand_pos) ** 2).mean()).sqrt()
 
-            if dist_to_target < 0.01:
+            if dist_to_target < 0.05:
                 break 
         efficiency_penalty = path_length- short_dist
         efficiency_coef = 0.01
@@ -74,16 +74,60 @@ def training(model, arm, segment_lengths,tracked_hh_indices, tracked_hh_weights,
             recent_loss = []  # reset for the next 100 episodes
 
         #for hidden to hidden layer
-        for r, c in tracked_hh_indices:
-            tracked_hh_weights[f"({r}, {c})"].append(
-                model.rnn.weight_hh_l0[r,c].item()
-            )
+        # for r, c in tracked_hh_indices:
+        #     tracked_hh_weights[f"({r}, {c})"].append(
+        #         model.rnn.weight_hh_l0[r,c].item()
+        #     )
 
-        for r, c in track_output_indices:
-            tracked_output_weights[f"OUT({r}, {c})"].append(
-                model.output_layer.weight[r, c].item()
-            )
+        # for r, c in track_output_indices:
+        #     tracked_output_weights[f"OUT({r}, {c})"].append(
+        #         model.output_layer.weight[r, c].item()
+        #     )
     return all_loss
+
+#a function to see how one episode is executed and record everything that happens during an episode
+# def rollout_episode(model, arm, segment_lengths, target, num_timesteps=15):
+
+    angles = torch.zeros(3)
+    hidden = torch.zeros(1, 1, 128)
+
+    trajectory = {
+        "angles": [],
+        "delta_angles": [],
+        "hand_positions": [],
+        "hidden_states": [],
+        "distances": []
+    }
+
+    for t in range(num_timesteps):
+        hand_pos = arm.forward_kinematics_torch(angles,segment_lengths)[-1]
+        input_vec = torch.cat([angles,hand_pos,target]).view(1,1,7)
+        delta_angles, hidden = model(input_vec, hidden)
+        angles = angles + delta_angles.view(3)
+        hand_pos = arm.forward_kinematics_torch(angles,segment_lengths)[-1]
+        distance = torch.norm(hand_pos - target)
+
+        trajectory["angles"].append(
+            angles.detach().clone()
+        )
+
+        trajectory["delta_angles"].append(
+            delta_angles.detach().clone()
+        )
+
+        trajectory["hand_positions"].append(
+            hand_pos.detach().clone()
+        )
+
+        trajectory["hidden_states"].append(
+            hidden.detach().clone()
+        )
+
+        trajectory["distances"].append(
+            distance.detach().clone()
+        )
+
+    return trajectory 
 
 def plotting_grad(grad_history, weight_history):
         fig, axes = plt.subplots(2, 1, figsize=(12, 10)) 
@@ -164,13 +208,15 @@ def plotting_weight(tracked_hh_weights, tracked_output_weights):
     
 
 
-def visualize_trial(model, arm, target, segment_lengths, all_positions, num_timesteps=15):
-
-    print("Target:", target)
+def visualize_trial(model, arm, target, segment_lengths, num_timesteps=20):
     # print("Final hand position:", finalhand_pos if 'finalhand_pos' in dir() else all_positions[-1])
     # print("Distance:", torch.norm(all_positions[-1] - target).item())
     angles = torch.zeros(3, requires_grad=False)
     hidden = torch.zeros(1, 1, 128)
+    delta_history = []
+    angle_history = []
+    distance_history = []
+    hidden_history =[]
     all_positions = []
     with torch.no_grad():
         for t in range(num_timesteps):
@@ -179,8 +225,26 @@ def visualize_trial(model, arm, target, segment_lengths, all_positions, num_time
             delta_angles, hidden = model(input_vec, hidden)
             angles = angles + delta_angles.view(3)
             positions = arm.forward_kinematics_torch(angles, segment_lengths)
-            all_positions.append(positions.numpy())
+            final_hand_pos = positions[-1]
 
+            all_positions.append(
+                positions.detach().cpu().numpy()
+    )
+            delta_history.append(
+                delta_angles.squeeze().detach().cpu().numpy()
+    )
+            angle_history.append(
+                angles.detach().numpy())
+
+            hidden_history.append(
+                hidden.squeeze().detach().cpu().numpy()
+    )
+            distance_history.append(
+                torch.norm(final_hand_pos - target).item())
+                
+
+            
+    final_positions = all_positions[-1]
     # Plotting
     fig, ax = plt.subplots(figsize=(6, 6))
 
@@ -188,8 +252,7 @@ def visualize_trial(model, arm, target, segment_lengths, all_positions, num_time
     hand_path = np.array([pos[-1] for pos in all_positions])
     ax.plot(hand_path[:, 0], hand_path[:, 1], '--', color='gray', alpha=0.5, label='Hand trajectory')
 
-    # plot the arm at each timestep (faded lines)
-    final_positions = all_positions[-1]
+    
 
     # plot the first two arm segments
     ax.plot(final_positions[:3, 0], final_positions[:3, 1], marker='o', color='blue', linewidth=2, label='Arm segments')
@@ -210,36 +273,166 @@ def visualize_trial(model, arm, target, segment_lengths, all_positions, num_time
     ax.legend()
     ax.set_title(f'Target: ({target[0]:.2f}, {target[1]:.2f})')
     plt.show()
+    return {
+    "trajectory": hand_path,
+    "angles": angle_history,
+    "delta_angles": delta_history,
+    "distance": distance_history,
+    "hidden": hidden_history
+}
+
+
+"""
+    this function will plot distance to target against each timestep.
+    We want to see whether the controller is approaching the target 
+    or doing something
+
+"""
+
+def plot_distance(results):
+
+    distance = results["distance"]
+
+    plt.figure(figsize=(7,4))
+
+    plt.plot(
+        range(len(distance)),
+        distance,
+        marker='o',
+        linewidth=2
+    )
+
+    plt.xlabel("Timestep")
+    plt.ylabel("Distance to Target")
+    plt.title("Distance to Target During Movement")
+    plt.grid(True)
+
+    plt.show()
+
+"""
+    Plot the three joint angles over time.
+"""
+
+def plot_joint_angles(results):
+    """
+    Plot the three joint angles over time.
+    """
+
+    angles = np.array(results["angles"])
+
+    plt.figure(figsize=(8,5))
+
+    labels = ["1st arm", "2nd arm", "3rd arm"]
+
+    for i in range(3):
+        plt.plot(
+            angles[:, i],
+            linewidth=2,
+            label=labels[i]
+        )
+
+    plt.xlabel("Timestep")
+    plt.ylabel("Joint Angle (rad)")
+    plt.title("Joint Angles During Movement")
+    plt.grid(True)
+    plt.legend()
+
+    plt.show()
+
+"""
+    Plot the control signals produced by the RNN.
+"""
+
+def plot_delta_angles(results):
+
+    delta = np.array(results["delta_angles"])
+
+    plt.figure(figsize=(8,5))
+
+    labels = ["Δ 1starm", "Δ2ndarm", "Δ3rdarm"]
+
+    for i in range(3):
+        plt.plot(
+            delta[:, i],
+            linewidth=2,
+            label=labels[i]
+        )
+
+    plt.xlabel("Timestep")
+    plt.ylabel("Change in Angle")
+    plt.title("Control Signals Produced by the RNN")
+    plt.grid(True)
+    plt.legend()
+
+    plt.show()
+
+
+"""
+    Plot the magnitude of the hidden state over time.
+   
+"""
+def plot_hidden_norm(results):
+
+    hidden = np.array(results["hidden"])
+
+    hidden_norm = np.linalg.norm(hidden, axis=1)
+
+    plt.figure(figsize=(7,4))
+
+    plt.plot(
+        hidden_norm,
+        marker='o',
+        linewidth=2
+    )
+
+    plt.xlabel("Timestep")
+    plt.ylabel("Hidden State Norm")
+    plt.title("Hidden State Activity")
+    plt.grid(True)
+
+    plt.show()
+
 
 def main():
-    weight_history = {
-        'output_weight_mean' : []
-    }
     model = ArmRNN(input_size=7, hidden_size=128, output_size=3)
     arm = Arm()
     segment_lengths = [1.0, 0.6, 0.8]
-    rows,cols = model.rnn.weight_hh_l0.shape
-    out_rows, out_cols = model.output_layer.weight.shape
-    tracked_hh_indices = [(random.randrange(rows), random.randrange(cols))
-                               for _ in range(10)
-                               ]
-    track_output_indices = [[0,12], [1,40], [2,20]]
-    tracked_hh_weights = {f"({r}, {c})": [] for r, c in tracked_hh_indices}
-    tracked_output_weights = {f"OUT({r}, {c})": [] for r, c in track_output_indices}
 
-    all_loss = training(model, arm, segment_lengths, tracked_hh_indices, tracked_hh_weights, track_output_indices, tracked_output_weights, num_timesteps=15)
+    #the variables belowe are called for training function
+    all_loss = training(model, arm, segment_lengths, num_timesteps=20)
     plotting_loss(all_loss)
+
     #plotting_weight(tracked_hh_weights,tracked_output_weights,weight_history)
-    test_targets = [sample_reachable_target(segment_lengths) for _ in range(7)]
-    for target in test_targets:
-        print("Training for next target")
-        visualize_trial(model, arm, target, segment_lengths,15)
-        # print("after viz:", model.output_layer.weight[0,0].item())
+    target = sample_reachable_target(segment_lengths)
+    targy= (sample_reachable_target(segment_lengths) for _ in range(7))
+    print("\nEvaluating trained controller")
+    print("Target:", target)
+
+    for tar in targy:
+        results = visualize_trial(model,arm,tar, segment_lengths,num_timesteps=20)
+        
+    print(np.array(results["delta_angles"]).shape)
+    print(np.array(results["angles"]).shape)
+    print(np.array(results["hidden"]).shape)
+
+    # ==========================================================
+    # 6. Diagnostic plots
+    # ==========================================================
+    plot_distance(results)
+
+    plot_joint_angles(results)
+
+    plot_delta_angles(results)
+
+    plot_hidden_norm(results)
+
 
 if __name__ == '__main__':
     main()
 
 
-#to get certain number of points to a particular target in a straight line, essentially giving them a way trajectory.
-#try to 
-#control signal, mapping 
+#correctly calculate the distance
+#loss function
+#initialization of the loss function
+#computing the if the distance is getting smaller
+#backpropagation 
