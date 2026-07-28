@@ -32,6 +32,8 @@ def training(model, arm, segment_lengths,num_timesteps=20):
     all_loss = []
     for episode in range(20000):
         angles = torch.zeros(3, requires_grad=False)
+        # angles = (torch.rand(3) * 2 * torch.pi) - torch.pi
+        angles.requires_grad_(False) # Explicitly keep gradients off for the starting posture
         hidden = torch.zeros(1, 1,128)  # (num_layers, batch, hidden_size)
         episode_loss = 0  # Initialize episode loss
         target = sample_reachable_target(segment_lengths)
@@ -47,13 +49,13 @@ def training(model, arm, segment_lengths,num_timesteps=20):
             finalhand_pos = positions[-1]
             dist_to_target = torch.norm(finalhand_pos - target).item()
             step_dist = torch.norm(finalhand_pos - hand_pos).item()
-            path_length +=dist_to_target
+            path_length +=step_dist
 
             # weight increase for later steps
             weight = (t + 1) / num_timesteps  # weight increases linearly from 1/num_timesteps to 1
-            episode_loss += weight * (((target- finalhand_pos) ** 2).mean()).sqrt()
+            episode_loss += weight * (((target- finalhand_pos) ** 2).mean())
 
-            if dist_to_target < 0.05:
+            if dist_to_target <= 0.01:
                 break 
         efficiency_penalty = path_length- short_dist
         efficiency_coef = 0.01
@@ -72,17 +74,6 @@ def training(model, arm, segment_lengths,num_timesteps=20):
             print(f"Episode {episode}, Average Loss (last {len(recent_loss)} episodes): {avg_loss:.4f}")
             print(total_norm)
             recent_loss = []  # reset for the next 100 episodes
-
-        #for hidden to hidden layer
-        # for r, c in tracked_hh_indices:
-        #     tracked_hh_weights[f"({r}, {c})"].append(
-        #         model.rnn.weight_hh_l0[r,c].item()
-        #     )
-
-        # for r, c in track_output_indices:
-        #     tracked_output_weights[f"OUT({r}, {c})"].append(
-        #         model.output_layer.weight[r, c].item()
-        #     )
     return all_loss
 
 #a function to see how one episode is executed and record everything that happens during an episode
@@ -209,8 +200,6 @@ def plotting_weight(tracked_hh_weights, tracked_output_weights):
 
 
 def visualize_trial(model, arm, target, segment_lengths, num_timesteps=20):
-    # print("Final hand position:", finalhand_pos if 'finalhand_pos' in dir() else all_positions[-1])
-    # print("Distance:", torch.norm(all_positions[-1] - target).item())
     angles = torch.zeros(3, requires_grad=False)
     hidden = torch.zeros(1, 1, 128)
     delta_history = []
@@ -241,10 +230,10 @@ def visualize_trial(model, arm, target, segment_lengths, num_timesteps=20):
     )
             distance_history.append(
                 torch.norm(final_hand_pos - target).item())
-                
-
-            
+                    
     final_positions = all_positions[-1]
+    print("Final hand position:", final_hand_pos if 'final_hand_pos' in dir() else positions[-1])
+    print("Distance:", torch.norm(positions[-1] - target).item())
     # Plotting
     fig, ax = plt.subplots(figsize=(6, 6))
 
