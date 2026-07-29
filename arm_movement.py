@@ -43,7 +43,7 @@ def sample_reachable_target(segment_lengths):
     return torch.tensor([target_x, target_y])
 
 
-print(arm.forward_kinematics_torch(torch.tensor(angles), segment_lengths))  # should print the positions of the joints
+# print(arm.forward_kinematics_torch(torch.tensor(angles), segment_lengths))  # should print the positions of the joints
 
 #plotting the arm to see if it looks right
 # positions = arm.forward_kinematics_torch(torch.tensor(angles), segment_lengths)

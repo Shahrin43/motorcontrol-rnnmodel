@@ -23,42 +23,66 @@ class ArmRNN(nn.Module):
 
     def forward(self, x, hidden):
         rnn_out, new_hidden = self.rnn(x, hidden)
-        delta_angles = self.output_layer(rnn_out)
+        # delta_angles = self.output_layer(rnn_out)
+        delta_angles = 0.1 * torch.tanh(self.output_layer(rnn_out))
         return delta_angles, new_hidden
 
-def training(model, arm, segment_lengths,num_timesteps=20):
+def training(model, arm, segment_lengths,num_timesteps=25):
     optimizer = optim.Adam(model.parameters(), lr=0.0001)   
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
     for episode in range(20000):
         angles = torch.zeros(3, requires_grad=False)
         # angles = (torch.rand(3) * 2 * torch.pi) - torch.pi
-        angles.requires_grad_(False) # Explicitly keep gradients off for the starting posture
+        # angles.requires_grad_(False) # Explicitly keep gradients off for the starting posture
         hidden = torch.zeros(1, 1,128)  # (num_layers, batch, hidden_size)
         episode_loss = 0  # Initialize episode loss
         target = sample_reachable_target(segment_lengths)
-        start_hand_pos = arm.forward_kinematics_torch(angles, segment_lengths)
+        start_hand_pos = arm.forward_kinematics_torch(angles, segment_lengths)[-1]
         short_dist = torch.norm(target- start_hand_pos).item()
         path_length = 0.0
         for t in range(num_timesteps):
             hand_pos = arm.forward_kinematics_torch(angles, segment_lengths)[-1]
             input_vec = torch.cat([angles, hand_pos, target]).view(1, 1, 7)
+
+            # debug print statement
+            if episode == 19999:          # only print the last training episode
+                print(f"\nStep {t}")
+                print("Angles BEFORE :", angles.detach().numpy())
+
             delta_angles, hidden = model(input_vec, hidden)
+
+            #debug print statement
+            if episode == 19999:
+                print("Delta angles  :", delta_angles.view(3).detach().numpy())
+
             angles = angles + delta_angles.view(3)
+
+            #another debug statement
+            if episode == 19999:
+                print("Angles AFTER  :", angles.detach().numpy())
+
             positions = arm.forward_kinematics_torch(angles, segment_lengths)
             finalhand_pos = positions[-1]
             dist_to_target = torch.norm(finalhand_pos - target).item()
             step_dist = torch.norm(finalhand_pos - hand_pos).item()
             path_length +=step_dist
 
+            #another debug statement(pheww)
+            if episode == 19900:
+                print("Hand position :", finalhand_pos.detach().numpy())
+                print("Distance      :", dist_to_target)
+                print("Step move     :", step_dist)
+                    
             # weight increase for later steps
             weight = (t + 1) / num_timesteps  # weight increases linearly from 1/num_timesteps to 1
             episode_loss += weight * (((target- finalhand_pos) ** 2).mean())
 
             if dist_to_target <= 0.01:
                 break 
+        
         efficiency_penalty = path_length- short_dist
-        efficiency_coef = 0.01
+        efficiency_coef = 0.05
         # average loss over timesteps
         loss = (episode_loss / (t+1)) + efficiency_coef *efficiency_penalty
         optimizer.zero_grad()
@@ -69,56 +93,12 @@ def training(model, arm, segment_lengths,num_timesteps=20):
         all_loss.append(loss.item())
         recent_loss.append(loss.item())
         if episode % 100 == 0:
-            # if recent_loss:
             avg_loss = sum(recent_loss) / len(recent_loss)
             print(f"Episode {episode}, Average Loss (last {len(recent_loss)} episodes): {avg_loss:.4f}")
             print(total_norm)
             recent_loss = []  # reset for the next 100 episodes
     return all_loss
 
-#a function to see how one episode is executed and record everything that happens during an episode
-# def rollout_episode(model, arm, segment_lengths, target, num_timesteps=15):
-
-    angles = torch.zeros(3)
-    hidden = torch.zeros(1, 1, 128)
-
-    trajectory = {
-        "angles": [],
-        "delta_angles": [],
-        "hand_positions": [],
-        "hidden_states": [],
-        "distances": []
-    }
-
-    for t in range(num_timesteps):
-        hand_pos = arm.forward_kinematics_torch(angles,segment_lengths)[-1]
-        input_vec = torch.cat([angles,hand_pos,target]).view(1,1,7)
-        delta_angles, hidden = model(input_vec, hidden)
-        angles = angles + delta_angles.view(3)
-        hand_pos = arm.forward_kinematics_torch(angles,segment_lengths)[-1]
-        distance = torch.norm(hand_pos - target)
-
-        trajectory["angles"].append(
-            angles.detach().clone()
-        )
-
-        trajectory["delta_angles"].append(
-            delta_angles.detach().clone()
-        )
-
-        trajectory["hand_positions"].append(
-            hand_pos.detach().clone()
-        )
-
-        trajectory["hidden_states"].append(
-            hidden.detach().clone()
-        )
-
-        trajectory["distances"].append(
-            distance.detach().clone()
-        )
-
-    return trajectory 
 
 def plotting_grad(grad_history, weight_history):
         fig, axes = plt.subplots(2, 1, figsize=(12, 10)) 
@@ -199,7 +179,7 @@ def plotting_weight(tracked_hh_weights, tracked_output_weights):
     
 
 
-def visualize_trial(model, arm, target, segment_lengths, num_timesteps=20):
+def visualize_trial(model, arm, target, segment_lengths, num_timesteps=25):
     angles = torch.zeros(3, requires_grad=False)
     hidden = torch.zeros(1, 1, 128)
     delta_history = []
@@ -230,7 +210,9 @@ def visualize_trial(model, arm, target, segment_lengths, num_timesteps=20):
     )
             distance_history.append(
                 torch.norm(final_hand_pos - target).item())
-                    
+            
+            if torch.norm(final_hand_pos - target).item() <= 0.01:
+                break
     final_positions = all_positions[-1]
     print("Final hand position:", final_hand_pos if 'final_hand_pos' in dir() else positions[-1])
     print("Distance:", torch.norm(positions[-1] - target).item())
@@ -388,32 +370,30 @@ def main():
     segment_lengths = [1.0, 0.6, 0.8]
 
     #the variables belowe are called for training function
-    all_loss = training(model, arm, segment_lengths, num_timesteps=20)
+    all_loss = training(model, arm, segment_lengths, num_timesteps=25)
     plotting_loss(all_loss)
-
-    #plotting_weight(tracked_hh_weights,tracked_output_weights,weight_history)
-    target = sample_reachable_target(segment_lengths)
-    targy= (sample_reachable_target(segment_lengths) for _ in range(7))
+    
+    targets_list = [sample_reachable_target(segment_lengths) for _ in range(7)]
     print("\nEvaluating trained controller")
-    print("Target:", target)
 
-    for tar in targy:
-        results = visualize_trial(model,arm,tar, segment_lengths,num_timesteps=20)
-        
+    for tar in targets_list:
+        print("Target:", tar)
+        results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=25)
+            
     print(np.array(results["delta_angles"]).shape)
     print(np.array(results["angles"]).shape)
     print(np.array(results["hidden"]).shape)
 
-    # ==========================================================
-    # 6. Diagnostic plots
-    # ==========================================================
+   
+    # Diagnostic plots
+    
     plot_distance(results)
 
-    plot_joint_angles(results)
+    # plot_joint_angles(results)
 
     plot_delta_angles(results)
 
-    plot_hidden_norm(results)
+    # plot_hidden_norm(results)
 
 
 if __name__ == '__main__':
