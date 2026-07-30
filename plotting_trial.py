@@ -16,25 +16,18 @@ class ArmRNN(nn.Module):
                           nonlinearity='tanh')  # batch_first=True means input shape is (batch, seq, feature)
         self.output_layer = nn.Linear(hidden_size, output_size)
 
-        # Weight matrices
-        # self.W_ih = nn.Linear(input_size, hidden_size)    # Input to hidden
-        # self.W_hh = nn.Linear(hidden_size, hidden_size)   # Hidden to hidden
-        # self.W_hy = nn.Linear(hidden_size, output_size)   # Hidden to output
-
     def forward(self, x, hidden):
         rnn_out, new_hidden = self.rnn(x, hidden)
         # delta_angles = self.output_layer(rnn_out)
         delta_angles = 0.1 * torch.tanh(self.output_layer(rnn_out))
         return delta_angles, new_hidden
 
-def training(model, arm, segment_lengths,num_timesteps=25):
+def training(model, arm, segment_lengths,num_timesteps=40):
     optimizer = optim.Adam(model.parameters(), lr=0.0001)   
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
     for episode in range(20000):
         angles = torch.zeros(3, requires_grad=False)
-        # angles = (torch.rand(3) * 2 * torch.pi) - torch.pi
-        # angles.requires_grad_(False) # Explicitly keep gradients off for the starting posture
         hidden = torch.zeros(1, 1,128)  # (num_layers, batch, hidden_size)
         episode_loss = 0  # Initialize episode loss
         target = sample_reachable_target(segment_lengths)
@@ -145,41 +138,9 @@ def plotting_loss(all_loss):
     ax.legend()
 
     plt.tight_layout()
-    plt.show()
+    plt.show()  
 
-def plotting_weight(tracked_hh_weights, tracked_output_weights):
-    fig, axes = plt.subplots(2,1,figsize=(12, 10))
-    episodes_range = np.arange(len(weight_history['output_weight_mean'])) 
-    # Plot the 10 hidden-to-hidden weights
-    for name, values in tracked_hh_weights.items():
-        axes[0].plot(values, linewidth=1,color = 'tab:blue', alpha=0.5, label=name)
-
-    # Plot the 3 output-layer weights
-    for name, values in tracked_output_weights.items():
-        axes[0].plot(values,
-                color ='tab:red',
-                linewidth=3,
-                linestyle='--',
-                label=name)
-    axes[0].set_title("Evolution of Selected Weights During Training")
-    axes[0].set_xlabel("Training Episode")
-    axes[0].set_ylabel("Weight Value")
-    axes[0].grid(True, linestyle=':', alpha=0.6)
-    axes[0].legend(fontsize=8, ncol=2)
-
-    axes[1].plot(episodes_range, weight_history['output_weight_mean'], label='Output Linear Layer Weights', color='tab:green') 
-    axes[1].set_title("Weight Matrix Magnitudes ($L_2$ Norm) Over Training", fontsize=12, fontweight='bold') 
-    axes[1].set_ylabel("Weight Norm") 
-    axes[1].grid(True, linestyle=':', alpha=0.6) 
-    axes[1].legend() 
-    
-
-    plt.tight_layout()
-    plt.show()
-    
-
-
-def visualize_trial(model, arm, target, segment_lengths, num_timesteps=25):
+def visualize_trial(model, arm, target, segment_lengths, num_timesteps=40):
     angles = torch.zeros(3, requires_grad=False)
     hidden = torch.zeros(1, 1, 128)
     delta_history = []
@@ -216,7 +177,8 @@ def visualize_trial(model, arm, target, segment_lengths, num_timesteps=25):
     final_positions = all_positions[-1]
     print("Final hand position:", final_hand_pos if 'final_hand_pos' in dir() else positions[-1])
     print("Distance:", torch.norm(positions[-1] - target).item())
-    # Plotting
+
+    #  Plotting
     fig, ax = plt.subplots(figsize=(6, 6))
 
     # plot the hand's path over time (trace of just the endpoint)
@@ -370,7 +332,7 @@ def main():
     segment_lengths = [1.0, 0.6, 0.8]
 
     #the variables belowe are called for training function
-    all_loss = training(model, arm, segment_lengths, num_timesteps=25)
+    all_loss = training(model, arm, segment_lengths, num_timesteps=40)
     plotting_loss(all_loss)
     
     targets_list = [sample_reachable_target(segment_lengths) for _ in range(7)]
@@ -378,7 +340,7 @@ def main():
 
     for tar in targets_list:
         print("Target:", tar)
-        results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=25)
+        results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=40)
             
     print(np.array(results["delta_angles"]).shape)
     print(np.array(results["angles"]).shape)
@@ -405,3 +367,10 @@ if __name__ == '__main__':
 #initialization of the loss function
 #computing the if the distance is getting smaller
 #backpropagation 
+
+#plot histogram of the final distance errors
+#plot target vs final hand position
+#connect each target to its final position
+#plot error versus target distances from oirigin
+
+#time varying target,moving targets, visualize activation function within hidden layers, connectivity sparse within hidden layers, initlize the weights. inhibititory weights within hidden layers. Correspondence between layers, time varying targets. Sparsiity, log normal weights and inhibitory. 

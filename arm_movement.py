@@ -6,9 +6,6 @@ import torch
 class Arm:
     def __init__(self):
         pass
-
-    fig = plt.figure(figsize=(12, 8))
-    ax = fig.add_subplot(projection='3d')
     
     def forward_kinematics_torch(self, angles, segment_lengths):
         # segments= 3, joints = 4 
@@ -25,14 +22,16 @@ class Arm:
             
         return positions
 
+
 'plotting the arm'
-fig = plt.figure(figsize=(12, 8))
-ax = fig.add_subplot()
-ax.set_aspect('equal')
+# fig = plt.figure(figsize=(12, 8))
+# ax = fig.add_subplot()
+# ax.set_aspect('equal')
 
 segment_lengths = [0.1, 0.1,0.2]
 angles = [np.pi/4, np.pi/4, np.pi/4]  #  45 degrees angles
 arm = Arm()
+
 
 def sample_reachable_target(segment_lengths):
     max_reach = sum(segment_lengths)
