@@ -55,7 +55,7 @@ def get_active_target(checkpoints, current_idx, hand_pos, threshold=0.15):
 
 #new training loop -------------
 
-def training(model, arm, segment_lengths,grad_history, weight_history, num_timesteps=40):
+def training(model, arm, segment_lengths,grad_history, weight_history, diag_history, num_timesteps=60):
     optimizer = optim.Adam(model.parameters(), lr=0.0001)
     recent_loss = [] 
     all_loss = []
@@ -69,50 +69,56 @@ def training(model, arm, segment_lengths,grad_history, weight_history, num_times
         path_length = 0.0
         current_idx = 0
         
-        # FIX 1: Include start_hand_pos so the full ideal path length is accurately measured
+        #  Include start_hand_pos so the full ideal path length is accurately measured
         full_path_nodes = [start_hand_pos] + checkpoints
         ideal_path_length = sum(torch.linalg.vector_norm(full_path_nodes[i+1] - full_path_nodes[i]).item() for i in range(len(full_path_nodes) - 1))
+        episode_delta_mags = []  # To track the magnitude of delta_angles for each step
+        episode_hidden_norms = []  # To track the norm of the hidden state for each
         
         for t in range(num_timesteps):
             hand_pos = arm.forward_kinematics_torch(angles, segment_lengths)[-1]
             # Switch checkpoints dynamically
             active_target, current_idx = get_active_target(checkpoints, current_idx, hand_pos)
             rnn_input = torch.cat([angles, hand_pos, active_target])
-            
             delta_angles, hidden = model(rnn_input.view(1, 1, 7), hidden)
+            episode_delta_mags.append(torch.norm(delta_angles).item())
+            episode_hidden_norms.append(torch.norm(hidden).item())
             angles = angles + delta_angles.view(3)
-            # angles = angles + 0.2 * delta_angles.view(3)
             positions = arm.forward_kinematics_torch(angles, segment_lengths)
             finalhand_pos = positions[-1]
             
-            # FIX 2: Remove .item() here so PyTorch can optimize path efficiency
+            # Remove .item() here so PyTorch can optimize path efficiency
             step_dist = torch.linalg.vector_norm(finalhand_pos.flatten() - hand_pos.flatten())
             path_length = path_length + step_dist
             
-            # Use .item() purely for evaluations and logging
             #change
             # dist_to_target = torch.linalg.vector_norm(finalhand_pos - target).item()
             dist_to_active = torch.norm(finalhand_pos - active_target)
 
             #weight change
-            weight = (t + 1) / checkpoints.__len__()  # weight increases linearly from 1/num_timesteps to 1
+            # weight = (t + 1) / checkpoints.__len__()  # weight increases linearly from 1/num_timesteps to 1
+            checkpoint_progress = (current_idx + 1) / len(checkpoints)
+            weight = checkpoint_progress ** 0.7 +0.3 
             #change
             # episode_loss += weight * (((active_target.flatten() - finalhand_pos.flatten()) ** 2).mean())
             control_penalty = 0.001 * torch.sum(delta_angles ** 2)
             episode_loss += (weight * ((active_target - finalhand_pos) ** 2).mean() + control_penalty)
 
-            if current_idx == len(checkpoints) - 1 and dist_to_active <= 0.05:
-                break
-        
-        # FIX 4: Clamp the penalty at 0.0 so a shorter path can never create a negative exploit
-        # raw_penalty = path_length - ideal_path_length
-        # efficiency_penalty = torch.clamp(raw_penalty, min=0.0)
-        
-        # efficiency_coef = 0.00
-        #changing the loss function to account for raw penalty 
-        
+            # if current_idx == len(checkpoints) - 1 and dist_to_active <= 0.05:
+            #     break
+
+            delta_penalty = (delta_angles ** 2).mean()
+            if current_idx == len(checkpoints) - 1:
+                loss += 0.2 * delta_penalty
+
+
+        # --- new: log one summary value per episode ---
+        diag_history['final_dist'].append(dist_to_active.item())
+        diag_history['checkpoints_reached'].append(current_idx)          # 0..3, how far it got
+        diag_history['final_step'].append(t)                              # how many steps it took
+        diag_history['mean_delta_mag'].append(np.mean(episode_delta_mags))
+        diag_history['final_hidden_norm'].append(episode_hidden_norms[-1])
         loss = (episode_loss / (t + 1)) 
-        
         optimizer.zero_grad()
         loss.backward()
         #for plotting the gradient over time and weight changes over time
@@ -188,7 +194,7 @@ def plotting_grad(grad_history, weight_history):
 
 
 
-def visualize_trial(model, arm, target, segment_lengths,checkpoints = None, num_timesteps=40):
+def visualize_trial(model, arm, target, segment_lengths,checkpoints = None, num_timesteps=60):
     angles = torch.zeros(3, requires_grad=False)
     start_hand_pos = arm.forward_kinematics_torch(angles, segment_lengths)[-1]
     checkpoints = generate_straight_line_checkpoints(start_hand_pos, target, 4)
@@ -234,15 +240,17 @@ def visualize_trial(model, arm, target, segment_lengths,checkpoints = None, num_
             #     break
             dist_to_active = torch.norm(final_hand_pos - active_target)
 
-            if current_idx == len(checkpoints) - 1 and dist_to_active <= 0.05:
-                break
+            # if current_idx == len(checkpoints) - 1 and dist_to_active <= 0.05:
+            #     break
+
+            
 
             print(f"Step {t}")
             print(f"Current checkpoint: {current_idx}")
             print(f"Active target: {active_target.numpy()}")
             print(f"Hand position: {hand_pos.numpy()}")
             print(f"Distance to checkpoint: {torch.norm(hand_pos - active_target):.3f}")
-            print("-" * 40)
+            print("-" * 60)
             final_positions = all_positions[-1]
             print("Final hand position:", final_hand_pos if 'final_hand_pos' in dir() else positions[-1])
             print("Distance:", torch.norm(positions[-1] - target).item())
@@ -402,6 +410,44 @@ def plot_hidden_norm(results):
 
     plt.show()
 
+def plot_training_diagnostics(diag_history, block_size=1000):
+    fig, axes = plt.subplots(4, 1, figsize=(10, 14), sharex=True)
+
+    def binned_mean(values, block_size):
+        means, x = [], []
+        for i in range(0, len(values), block_size):
+            block = values[i:i + block_size]
+            means.append(np.mean(block))
+            x.append(i + len(block))
+        return x, means
+
+    x, y = binned_mean(diag_history['final_dist'], block_size)
+    axes[0].plot(x, y)
+    axes[0].set_ylabel("Final Distance\nto Active Target")
+    axes[0].axhline(0.05, color='red', linestyle=':', label='success threshold')
+    axes[0].legend()
+
+    x, y = binned_mean(diag_history['checkpoints_reached'], block_size)
+    axes[1].plot(x, y)
+    axes[1].set_ylabel("Checkpoints Reached\n(of 3)")
+
+    x, y = binned_mean(diag_history['mean_delta_mag'], block_size)
+    axes[2].plot(x, y)
+    axes[2].axhline(0.1, color='red', linestyle=':', label='max possible |Δ| (tanh bound)')
+    axes[2].set_ylabel("Mean |Δ angle|\nper step")
+    axes[2].legend()
+
+    x, y = binned_mean(diag_history['final_hidden_norm'], block_size)
+    axes[3].plot(x, y)
+    axes[3].set_ylabel("Final Hidden\nState Norm")
+    axes[3].set_xlabel("Training Episode")
+
+    for ax in axes:
+        ax.grid(True, linestyle=':', alpha=0.6)
+
+    plt.tight_layout()
+    plt.show()
+
 
 def main():
     weight_history = {
@@ -414,47 +460,36 @@ def main():
         'rnn_hh_grad': [],
         'output_grad': []
     }
+
+    diag_history = {
+    'final_dist': [],
+    'checkpoints_reached': [],
+    'final_step': [],
+    'mean_delta_mag': [],
+    'final_hidden_norm': []
+    }       
+    
     model = ArmRNN(input_size=7, hidden_size=128, output_size=3)
     arm = Arm()
     segment_lengths = [1.0, 0.6, 0.8]
 
     #the variables belowe are called for training function
-    all_loss = training(model, arm, segment_lengths, grad_history, weight_history, num_timesteps=40)
+    all_loss = training(model, arm, segment_lengths, grad_history, weight_history,diag_history, num_timesteps=60)
     plotting_loss(all_loss)
     plotting_grad(grad_history, weight_history)
-    
+    plot_training_diagnostics(diag_history)
+
     targets_list = [sample_reachable_target(segment_lengths) for _ in range(7)]
     print("\nEvaluating trained controller")
 
     for tar in targets_list:
         print("Target:", tar)
         results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=40)
-
-    plot_distance(results)
-    plot_joint_angles(results)
-    plot_delta_angles(results)
-    plot_hidden_norm(results)
+    
 
 
 if __name__ == '__main__':
     main()
-
-
-# ------------------------------------------------------------------------------------------------------------------------
-#correctly calculate the distance
-#loss function
-#initialization of the loss function
-#computing the if the distance is getting smaller
-#backpropagation 
-
-#plot histogram of the final distance errors
-#plot target vs final hand position
-#connect each target to its final position
-#plot error versus target distances from oirigin
-
-#time varying target,moving targets, visualize activation function within hidden layers, connectivity sparse within hidden layers, initlize the weights. inhibititory weights within hidden layers. Correspondence between layers, time varying targets. Sparsiity, log normal weights and inhibitory. 
-
-
 
 
 
