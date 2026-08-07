@@ -1,4 +1,5 @@
 import random
+from turtle import color
 import torch
 import torch.optim as optim
 import torch.nn as nn
@@ -157,7 +158,7 @@ def plotting_loss(all_loss):
 
     fig, ax = plt.subplots(figsize=(8, 5))
 
-    ax.plot(episode_numbers, mean_loss, marker='o', linewidth=2,
+    ax.plot(episode_numbers, mean_loss, marker='o', linewidth=2,color='green',
             label=f'Average Loss per {block_size} Episodes')
 
     ax.set_title("Average Training Loss Over Time", fontsize=12, fontweight='bold')
@@ -243,7 +244,7 @@ def visualize_trial(model, arm, target, segment_lengths,checkpoints = None, num_
             # if current_idx == len(checkpoints) - 1 and dist_to_active <= 0.05:
             #     break
 
-            
+
 
             print(f"Step {t}")
             print(f"Current checkpoint: {current_idx}")
@@ -317,7 +318,7 @@ def plot_distance(results):
         range(len(distance)),
         distance,
         marker='o',
-        linewidth=2
+        linewidth=4
     )
 
     plt.xlabel("Timestep")
@@ -449,6 +450,31 @@ def plot_training_diagnostics(diag_history, block_size=1000):
     plt.show()
 
 
+def plot_checkpoint_completion_rate(diag_history, block_size=1000, num_checkpoints=3):
+    """
+    Plots the fraction of episodes (within each block) that reached the
+    final checkpoint, binned over training. num_checkpoints should match
+    len(checkpoints) - 1, i.e. the max value current_idx can take.
+    """
+    values = diag_history['checkpoints_reached']
+
+    rates, x = [], []
+    for i in range(0, len(values), block_size):
+        block = values[i:i + block_size]
+        rate = np.mean([v >= num_checkpoints for v in block])
+        rates.append(rate)
+        x.append(i + len(block))
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+    ax.plot(x, rates, marker='o', linewidth=2)
+    ax.set_ylim(0, 1)
+    ax.set_xlabel("Training Episode")
+    ax.set_ylabel(f"Fraction of episodes\nreaching final checkpoint")
+    ax.set_title("Checkpoint Completion Rate Over Training", fontsize=12, fontweight='bold')
+    ax.grid(True, linestyle=':', alpha=0.6)
+    plt.tight_layout()
+    plt.show()
+
 def main():
     weight_history = {
         'rnn_ih_weight': [],  # Input-to-hidden layer weights
@@ -476,8 +502,8 @@ def main():
     #the variables belowe are called for training function
     all_loss = training(model, arm, segment_lengths, grad_history, weight_history,diag_history, num_timesteps=60)
     plotting_loss(all_loss)
-    plotting_grad(grad_history, weight_history)
-    plot_training_diagnostics(diag_history)
+    # plotting_grad(grad_history, weight_history)
+    # plot_training_diagnostics(diag_history)
 
     targets_list = [sample_reachable_target(segment_lengths) for _ in range(7)]
     print("\nEvaluating trained controller")
@@ -485,6 +511,12 @@ def main():
     for tar in targets_list:
         print("Target:", tar)
         results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=40)
+        plot_checkpoint_completion_rate(diag_history)
+
+    plot_delta_angles(results)
+    plot_distance(results)
+    plot_joint_angles(results)
+    
     
 
 

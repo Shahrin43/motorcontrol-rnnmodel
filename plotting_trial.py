@@ -374,3 +374,7 @@ if __name__ == '__main__':
 #plot error versus target distances from oirigin
 
 #time varying target,moving targets, visualize activation function within hidden layers, connectivity sparse within hidden layers, initlize the weights. inhibititory weights within hidden layers. Correspondence between layers, time varying targets. Sparsiity, log normal weights and inhibitory. 
+
+#histogram of the distribution of the weights between the layers
+#distribution of the weights  before and after training of the outut layers
+#positive and negative weights in the output layers. Distribution of weights  in the output layers before and after training. 
