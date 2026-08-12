@@ -26,7 +26,7 @@ def training(model, arm, segment_lengths,num_timesteps=40):
     optimizer = optim.Adam(model.parameters(), lr=0.0001)   
     recent_loss = []  # To keep track of the last 100 losses
     all_loss = []
-    for episode in range(30000):
+    for episode in range(20000):
         angles = torch.zeros(3, requires_grad=False)
         hidden = torch.zeros(1, 1,128)  # (num_layers, batch, hidden_size)
         episode_loss = 0  # Initialize episode loss
@@ -84,6 +84,7 @@ def training(model, arm, segment_lengths,num_timesteps=40):
         optimizer.step()
         # Keep track of the last 100 losses
         all_loss.append(loss.item())
+        np.save('basic_model_loss.npy', np.array(all_loss))
         recent_loss.append(loss.item())
         if episode % 100 == 0:
             avg_loss = sum(recent_loss) / len(recent_loss)
@@ -126,7 +127,7 @@ def plotting_loss(all_loss):
         mean_loss.append(np.mean(block))
         episode_numbers.append(i + len(block))
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(3.5, 3.5))
 
     ax.plot(episode_numbers, mean_loss, marker='o', linewidth=2,
             label=f'Average Loss per {block_size} Episodes')
@@ -179,19 +180,18 @@ def visualize_trial(model, arm, target, segment_lengths, num_timesteps=40):
     print("Distance:", torch.norm(positions[-1] - target).item())
 
     #  Plotting
-    fig, ax = plt.subplots(figsize=(6, 6))
+    fig, ax = plt.subplots(figsize=(4, 3.5))
 
     # plot the hand's path over time (trace of just the endpoint)
     hand_path = np.array([pos[-1] for pos in all_positions])
-    ax.plot(hand_path[:, 0], hand_path[:, 1], '--', color='gray', alpha=0.5, label='Hand trajectory')
+    ax.plot(hand_path[:, 0], hand_path[:, 1], '--', color='gray', alpha=0.6, label='Hand trajectory')
 
-    
 
     # plot the first two arm segments
-    ax.plot(final_positions[:3, 0], final_positions[:3, 1], marker='o', color='blue', linewidth=10, label='Arm segments')
+    ax.plot(final_positions[:3, 0], final_positions[:3, 1], marker='o', color='blue', linewidth=3.5, label='Arm segments')
 
     # plotting the last arm segment to find the arm segment
-    ax.plot(final_positions[2:, 0], final_positions[2:, 1], marker='o', color='orange', linewidth=10,
+    ax.plot(final_positions[2:, 0], final_positions[2:, 1], marker='o', color='orange', linewidth=4,
             label='Last arm segment(paw)')
 
     # plot the target
@@ -203,7 +203,16 @@ def visualize_trial(model, arm, target, segment_lengths, num_timesteps=40):
     ax.set_xlim(-limit, limit)
     ax.set_ylim(-limit, limit)
     ax.set_aspect('equal')
-    ax.legend()
+    ax.legend(
+    fontsize=6,
+    handlelength=2.0,
+    handleheight=0.6,
+    handletextpad=0.3,
+    borderpad=0.2,
+    labelspacing=0.15,
+    markerscale=0.5,
+    loc="lower right"
+)
     ax.set_title(f'Target: ({target[0]:.2f}, {target[1]:.2f})')
     plt.show()
     return {
@@ -226,22 +235,26 @@ def plot_distance(results):
 
     distance = results["distance"]
 
-    plt.figure(figsize=(7,4))
+    fig, ax = plt.subplots(figsize=(3.5,2.5))
 
-    plt.plot(
+    ax.plot(
         range(len(distance)),
         distance,
         marker='o',
-        linewidth=2
+        markersize=2.5,
+        linewidth=1.5
     )
-
-    plt.xlabel("Timestep")
-    plt.ylabel("Distance to Target")
-    plt.title("Distance to Target During Movement")
-    plt.grid(True)
-
+# plt.show()
+    ax.set_xlabel("Timestep", fontsize=9)
+    ax.set_ylabel("Distance to Target", fontsize=9)
+    # ax.set_title("Distance to Target During Movement", fontsize=13)
+    # Make the numbers on the axes smaller too
+    ax.tick_params(axis='both', labelsize=8)
+    ax.grid(True)
+    ax.legend(fontsize=7)
+    # Automatically prevents labels from being cut off
+    fig.tight_layout()
     plt.show()
-
 """
     Plot the three joint angles over time.
 """
@@ -253,24 +266,43 @@ def plot_joint_angles(results):
 
     angles = np.array(results["angles"])
 
-    plt.figure(figsize=(8,5))
+    fig, ax = plt.subplots(figsize=(3.5,2.5))
 
     labels = ["1st arm", "2nd arm", "3rd arm"]
 
     for i in range(3):
-        plt.plot(
+        ax.plot(
             angles[:, i],
-            linewidth=2,
+            linewidth=1.5,
             label=labels[i]
         )
 
-    plt.xlabel("Timestep")
-    plt.ylabel("Joint Angle (rad)")
-    plt.title("Joint Angles During Movement")
-    plt.grid(True)
-    plt.legend()
+    # plt.xlabel("Timestep")
+    # plt.ylabel("Joint Angle (rad)")
+    # plt.title("Joint Angles During Movement")
+    # plt.grid(True)
+    # plt.legend()
+
+    # plt.show()
+    ax.set_xlabel("Timestep", fontsize=9)
+    ax.set_ylabel("Joint Angle (rad)", fontsize=9)
+    ax.set_title("Joint Angles During Movement", fontsize=10)
+
+    # Make the numbers on the axes smaller too
+    ax.tick_params(axis='both', labelsize=8)
+
+    ax.grid(True)
+    ax.legend(fontsize=7)
+
+    # Automatically prevents labels from being cut off
+    fig.tight_layout()
 
     plt.show()
+
+
+
+
+
 
 """
     Plot the control signals produced by the RNN.
@@ -280,23 +312,30 @@ def plot_delta_angles(results):
 
     delta = np.array(results["delta_angles"])
 
-    plt.figure(figsize=(8,5))
+    fig, ax = plt.subplots(figsize=(3.5,2.5))
 
     labels = ["Δ 1starm", "Δ2ndarm", "Δ3rdarm"]
 
     for i in range(3):
-        plt.plot(
+        ax.plot(
             delta[:, i],
             linewidth=2,
             label=labels[i]
         )
+    # plt.show()
+    ax.set_xlabel("Timestep", fontsize=9)
+    ax.set_ylabel("Change in Angle", fontsize=9)
+    # ax.set_title("Control Signals Produced by the RNN", fontsize=10)
+    # Make the numbers on the axes smaller too
+    ax.tick_params(axis='both', labelsize=8)
+    
+    ax.grid(True)
 
-    plt.xlabel("Timestep")
-    plt.ylabel("Change in Angle")
-    plt.title("Control Signals Produced by the RNN")
-    plt.grid(True)
-    plt.legend()
+    ax.legend(fontsize=6,handlelength=1.2,handletextpad=0.4,borderpad=0.2,labelspacing=0.2, loc="lower right")
 
+    # Automatically prevents labels from being cut off
+    fig.tight_layout()
+    
     plt.show()
 
 
@@ -333,20 +372,18 @@ def main():
 
     #the variables belowe are called for training function
     all_loss = training(model, arm, segment_lengths, num_timesteps=40)
-    plotting_loss(all_loss)
+    # plotting_loss(all_loss)
     
     targets_list = [sample_reachable_target(segment_lengths) for _ in range(7)]
     print("\nEvaluating trained controller")
 
     for tar in targets_list:
         print("Target:", tar)
+        print("final hand position:", arm.forward_kinematics_torch(torch.zeros(3), segment_lengths)[-1])
         results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=40)
-    
-    # Diagnostic plots
-    plot_joint_angles(results)  
-    plot_distance(results)
-    plot_delta_angles(results)
-    plot_hidden_norm(results)
+        plot_distance(results)
+        plot_delta_angles(results)
+        
 
 
 if __name__ == '__main__':

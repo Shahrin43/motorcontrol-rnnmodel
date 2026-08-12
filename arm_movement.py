@@ -19,7 +19,6 @@ class Arm:
         for i in range(num_segments):
             positions[i + 1, 0] = positions[i, 0] + segment_lengths[i] * torch.cos(cumulative_angles[i])
             positions[i + 1, 1] = positions[i, 1] + segment_lengths[i] * torch.sin(cumulative_angles[i])
-            
         return positions
 
 
@@ -65,12 +64,12 @@ Returns: array of shape (num_timesteps, 2), one target per step
 """
 def make_target_sequence(num_timesteps, hold_steps, sample_target_fn):
     targets = []
-    current_target = sample_reachable_target(segment_lengths)  # Initialize with a target
+    current_target = sample_target_fn()
     for t in range(num_timesteps):
         if t % hold_steps == 0 and t != 0:
             current_target = sample_target_fn()
         targets.append(current_target)
-    return np.array(targets)  # or torch tensor
+    return torch.stack(targets)
 
 
 

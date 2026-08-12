@@ -59,7 +59,7 @@ def get_active_target(checkpoints, current_idx, hand_pos, threshold=0.15):
 def training(model, arm, segment_lengths,grad_history, weight_history, diag_history, num_timesteps=60):
     optimizer = optim.Adam(model.parameters(), lr=0.0001)
     recent_loss = [] 
-    all_loss = []
+    all_loss1 = []
     for episode in range(20000):
         angles = torch.zeros(3, requires_grad=False)
         hidden = torch.zeros(1, 1, 128) 
@@ -135,7 +135,8 @@ def training(model, arm, segment_lengths,grad_history, weight_history, diag_hist
 
         optimizer.step()
         
-        all_loss.append(loss.item())
+        all_loss1.append(loss.item())
+        np.save('checkpoint_model_loss.npy', np.array(all_loss1))
         recent_loss.append(loss.item())
         
         if episode % 100 == 0:
@@ -143,24 +144,25 @@ def training(model, arm, segment_lengths,grad_history, weight_history, diag_hist
             print(f"Episode {episode}, Average Loss: {avg_loss:.4f} | Grad Norm: {total_norm:.4f}")
             recent_loss = [] 
             
-    return all_loss
+    return all_loss1
 
-def plotting_loss(all_loss):
+def plotting_loss(all_loss1):
     block_size = 1000
 
     mean_loss = []
     episode_numbers = []
 
-    for i in range(0, len(all_loss), block_size):
-        block = all_loss[i:i + block_size]
+    for i in range(0, len(all_loss1), block_size):
+        block = all_loss1[i:i + block_size]
         mean_loss.append(np.mean(block))
         episode_numbers.append(i + len(block))
 
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(3.5, 3.5))
 
     ax.plot(episode_numbers, mean_loss, marker='o', linewidth=2,color='green',
             label=f'Average Loss per {block_size} Episodes')
 
+    ax.legend(fontsize=6,handlelength=1.2, borderpad=0.2,labelspacing=0.1)
     ax.set_title("Average Training Loss Over Time", fontsize=12, fontweight='bold')
     ax.set_xlabel("Training Episode")
     ax.set_ylabel("Average Loss")
@@ -257,7 +259,7 @@ def visualize_trial(model, arm, target, segment_lengths,checkpoints = None, num_
             print("Distance:", torch.norm(positions[-1] - target).item())
 
     #  Plotting
-    fig, ax = plt.subplots(figsize=(6, 6))
+    fig, ax = plt.subplots(figsize=(4, 4))
 
     # plot the hand's path over time (trace of just the endpoint)
     hand_path = np.array([pos[-1] for pos in all_positions])
@@ -289,7 +291,16 @@ def visualize_trial(model, arm, target, segment_lengths,checkpoints = None, num_
     ax.set_xlim(-limit, limit)
     ax.set_ylim(-limit, limit)
     ax.set_aspect('equal')
-    ax.legend()
+    ax.legend(
+        fontsize=6,
+        handlelength=2.0,
+        handleheight=0.6,
+        handletextpad=0.3,
+        borderpad=0.2,
+        labelspacing=0.15,
+        markerscale=0.5,
+        loc="lower right"
+    )
     ax.set_title(f'Target: ({target[0]:.2f}, {target[1]:.2f})')
     plt.show()
     return {
@@ -366,24 +377,32 @@ def plot_delta_angles(results):
 
     delta = np.array(results["delta_angles"])
 
-    plt.figure(figsize=(8,5))
+    fig, ax = plt.subplots(figsize=(3.5,2.5))
 
     labels = ["Δ 1starm", "Δ2ndarm", "Δ3rdarm"]
 
     for i in range(3):
-        plt.plot(
+        ax.plot(
             delta[:, i],
             linewidth=2,
             label=labels[i]
         )
+    # plt.show()
+    ax.set_xlabel("Timestep", fontsize=9)
+    ax.set_ylabel("Change in Angle", fontsize=9)
+    # ax.set_title("Control Signals Produced by the RNN", fontsize=10)
+    # Make the numbers on the axes smaller too
+    ax.tick_params(axis='both', labelsize=8)
+    
+    ax.grid(True)
 
-    plt.xlabel("Timestep")
-    plt.ylabel("Change in Angle")
-    plt.title("Control Signals Produced by the RNN")
-    plt.grid(True)
-    plt.legend()
+    ax.legend(fontsize=6,handlelength=1.2,handletextpad=0.4,borderpad=0.2,labelspacing=0.2, loc="lower right")
 
+    # Automatically prevents labels from being cut off
+    fig.tight_layout()
+    
     plt.show()
+
 
 
 """
@@ -465,12 +484,12 @@ def plot_checkpoint_completion_rate(diag_history, block_size=1000, num_checkpoin
         rates.append(rate)
         x.append(i + len(block))
 
-    fig, ax = plt.subplots(figsize=(8, 4))
-    ax.plot(x, rates, marker='o', linewidth=2)
+    fig, ax = plt.subplots(figsize=(3.5, 2.5))
+    ax.plot(x, rates, marker='o', markersize=2.5, linewidth=1.5)
     ax.set_ylim(0, 1)
     ax.set_xlabel("Training Episode")
     ax.set_ylabel(f"Fraction of episodes\nreaching final checkpoint")
-    ax.set_title("Checkpoint Completion Rate Over Training", fontsize=12, fontweight='bold')
+    # ax.set_title("Checkpoint Completion Rate Over Training", fontsize=12, fontweight='bold')
     ax.grid(True, linestyle=':', alpha=0.6)
     plt.tight_layout()
     plt.show()
@@ -500,8 +519,8 @@ def main():
     segment_lengths = [1.0, 0.6, 0.8]
 
     #the variables belowe are called for training function
-    all_loss = training(model, arm, segment_lengths, grad_history, weight_history,diag_history, num_timesteps=60)
-    plotting_loss(all_loss)
+    all_loss1 = training(model, arm, segment_lengths, grad_history, weight_history,diag_history, num_timesteps=60)
+    # plotting_loss(all_loss1)
     # plotting_grad(grad_history, weight_history)
     # plot_training_diagnostics(diag_history)
 
@@ -512,10 +531,9 @@ def main():
         print("Target:", tar)
         results = visualize_trial(model, arm, tar, segment_lengths, num_timesteps=40)
         plot_checkpoint_completion_rate(diag_history)
-
-    plot_delta_angles(results)
-    plot_distance(results)
-    plot_joint_angles(results)
+        plot_delta_angles(results)
+        # plot_distance(results)
+        # plot_joint_angles(results)
     
     
 
