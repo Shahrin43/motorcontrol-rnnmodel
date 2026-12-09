@@ -1,2 +1,3 @@
-# graspmaintenance-rnnmodel
-It's my summer 2026 internship project revolving around  building a rnn model which closely models the nature of motor coordination of mice. 
+## Recurrent Neural Network for Motor Control
+
+This project explores the computational mechanisms underlying biological motor control using a PyTorch-based recurrent neural network (RNN). The model is trained to control a simulated three-segment arm to reach targets within a two-dimensional workspace, incorporating joint angles, hand position, and target coordinates as sensory inputs. The framework extends simple reaching to trajectory-based reaching through intermediate checkpoints, optimizing movement accuracy, smoothness, and efficiency. Inspired by the primary motor cortex (M1), this project investigates how recurrent neural dynamics emerge during goal-directed movement and how artificial neural networks can serve as computational models for biological motor control. Project done over summer'26
